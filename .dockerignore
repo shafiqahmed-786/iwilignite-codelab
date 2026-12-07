@@ -1,0 +1,12 @@
+# Root build context is used for backend + execution-worker images only.
+.git
+.env
+*.zip
+frontend/node_modules
+frontend/.next
+**/__pycache__
+**/.pytest_cache
+**/*.db
+backend/data
+node_modules
+.next

@@ -1,0 +1,26 @@
+{
+  "id": "task-2",
+  "slug": "task-2-feature",
+  "title": "Build a Smart Task Search and Filtering Feature",
+  "difficulty": "Intermediate",
+  "language": "Python",
+  "description": "Implement keyword search, status/priority filtering, stable sorting and pagination for an existing task service.",
+  "requirements": [
+    "Case-insensitive keyword search across title and description",
+    "Filter by status and priority, combinable with search",
+    "Stable sorting by created_at, title or priority",
+    "Pagination with total/total_pages metadata",
+    "Input validation with ValueError"
+  ],
+  "acceptance_criteria": [
+    "All predefined tests pass",
+    "search_tasks returns {items,total,page,page_size,total_pages}",
+    "Empty results handled without errors"
+  ],
+  "instructions_file": "instructions.md",
+  "entrypoint": "main.py",
+  "harness": {
+    "kind": "rpc",
+    "agent": "agent.py"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "id": "task-1",
+  "slug": "task-1-debugging",
+  "title": "Debug the Task Management Service",
+  "difficulty": "Intermediate",
+  "language": "Python",
+  "description": "A small in-memory task management service contains several realistic bugs. Find and fix them so the service behaves exactly as specified.",
+  "requirements": [
+    "Fix filtering so list_tasks returns only matching tasks",
+    "Reject invalid statuses and priorities",
+    "Reject duplicate task IDs instead of overwriting",
+    "Persist status updates",
+    "Raise KeyError for missing tasks on get/update/delete",
+    "Reject empty/blank titles and non-positive IDs"
+  ],
+  "acceptance_criteria": [
+    "All predefined tests pass",
+    "Valid operations keep working (create/get/list/update/delete)",
+    "Invalid inputs raise ValueError; missing tasks raise KeyError"
+  ],
+  "instructions_file": "instructions.md",
+  "entrypoint": "main.py",
+  "harness": {
+    "kind": "rpc",
+    "agent": "agent.py"
+  }
+}

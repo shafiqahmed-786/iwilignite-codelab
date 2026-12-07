@@ -1,0 +1,30 @@
+# Hardened execution profile.
+#   docker compose -f docker-compose.yml -f docker-compose.hardened.yml up --build
+#
+# Adds SYS_ADMIN to the WORKER SUPERVISOR ONLY so it can unshare a
+# fresh network namespace per job process (candidate + harness) before
+# dropping to the job UID, and makes that mandatory
+# (CANDIDATE_NETNS=required: jobs error rather than run networked).
+# SYS_ADMIN is powerful: it is scoped to this container, which still
+# has network_mode: none, a read-only root FS, no-new-privileges, a
+# seccomp profile, and no Docker socket / host mounts. Candidate code
+# itself runs unprivileged with no capabilities after the UID drop.
+#
+# Stronger: gVisor. If runsc is installed on the host and registered
+# with Docker, uncomment the runtime line to run the worker under
+# gVisor's user-space kernel. Firecracker requires a dedicated
+# execution platform (see docs/network-architecture.md).
+services:
+  execution-worker:
+    # runtime: runsc   # gVisor, if available on the host
+    environment:
+      CANDIDATE_NETNS: required
+    cap_add:
+      - SYS_ADMIN     # unshare(CLONE_NEWNET) per job, before UID drop
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./security/seccomp-worker.json
+      # AppArmor (Linux hosts with the profile loaded):
+      #   sudo apparmor_parser -r -W security/apparmor-worker
+      # then uncomment:
+      # - apparmor=iwilignite-worker

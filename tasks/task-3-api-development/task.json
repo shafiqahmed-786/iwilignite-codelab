@@ -1,0 +1,26 @@
+{
+  "id": "task-3",
+  "slug": "task-3-api-development",
+  "title": "Build a Notes REST API",
+  "difficulty": "Intermediate to Advanced",
+  "language": "Python / FastAPI",
+  "description": "Complete a partially implemented FastAPI + SQLAlchemy notes API: CRUD, search, pagination, validation and proper status codes.",
+  "requirements": [
+    "POST/GET /api/notes, GET/PUT/DELETE /api/notes/{note_id}",
+    "GET /api/notes/search with keyword search",
+    "Pagination on list and search",
+    "Pydantic validation; 422 on invalid payloads",
+    "404 for missing notes; 201 on create"
+  ],
+  "acceptance_criteria": [
+    "All predefined API tests pass",
+    "Notes persist in the database across clients",
+    "Correct HTTP status codes and response shapes"
+  ],
+  "instructions_file": "instructions.md",
+  "entrypoint": "main.py",
+  "harness": {
+    "kind": "http-uds",
+    "agent": "agent.py"
+  }
+}

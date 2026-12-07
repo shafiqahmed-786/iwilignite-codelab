@@ -1,0 +1,38 @@
+# Dependencies / build output
+node_modules/
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Environment / secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+frontend/.env.local
+
+# Databases / runtime data
+*.db
+*.sqlite
+*.sqlite3
+backend/data/
+data/
+
+# Logs / misc
+*.log
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+coverage/
+htmlcov/

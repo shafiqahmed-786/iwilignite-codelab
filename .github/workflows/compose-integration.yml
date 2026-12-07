@@ -1,0 +1,45 @@
+name: compose-integration
+on: [push, pull_request]
+jobs:
+  default-compose:
+    runs-on: ubuntu-latest
+    env:
+      SEED_DEMO_ACCOUNTS: "true"
+      EXPOSE_DEV_TOKENS: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Strict compose validation + config
+        run: |
+          pip install pyyaml httpx
+          python scripts/validate_compose.py docker-compose.yml docker-compose.hardened.yml
+          docker compose config -q
+          docker compose config | grep -q "codelab_app" 
+      - name: Build and start default stack
+        run: docker compose up --build -d
+      - name: Wait backend health (migration must complete first)
+        run: |
+          for i in $(seq 1 90); do
+            curl -sf http://localhost:8000/api/health && break || sleep 2
+          done
+          curl -sf http://localhost:8000/api/health
+      - name: E2E + TCP/UDP peer isolation probes
+        run: |
+          python scripts/e2e_check.py http://localhost:8000
+          python scripts/compose_integration_test.py http://localhost:8000
+      - name: Worker test image discovery preflight
+        run: |
+          docker build -f execution-worker/Dockerfile.test -t codelab-worker-test .
+          docker run --rm codelab-worker-test sh -c "test -d /app/tests && python -m pytest tests/ --collect-only -q | tail -1"
+      - name: Full worker suite in test image (namespace caps)
+        run: >
+          docker run --rm --cap-drop ALL --cap-add SYS_ADMIN
+          --cap-add NET_ADMIN --cap-add SETPCAP --cap-add SETUID --cap-add SETGID --cap-add CHOWN --cap-add KILL --cap-add DAC_OVERRIDE --cap-add FOWNER --security-opt no-new-privileges:true
+          --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=256m
+          --memory 1g --cpus 1.0 --pids-limit 128 codelab-worker-test
+          python -m pytest tests/ -q
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Shutdown
+        if: always()
+        run: docker compose down -v

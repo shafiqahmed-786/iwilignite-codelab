@@ -1,0 +1,240 @@
+# iWilignite CodeLab — enterprise stack: frontend + backend + PostgreSQL
+# + network-isolated execution worker.
+#
+#   docker compose up --build
+#   Frontend: http://localhost:3000   Backend API: http://localhost:8000/docs
+#
+# Hardened profile (per-job netns required + seccomp/AppArmor):
+#   docker compose -f docker-compose.yml -f docker-compose.hardened.yml up --build
+#
+# Network architecture (see docs/network-architecture.md):
+# - frontend-net: frontend <-> backend only.
+# - backend-net:  backend <-> postgres only. Postgres publishes NO port
+#   by default; local debugging override (loopback only, never prod):
+#     docker compose -f docker-compose.yml -f docker-compose.local.yml up
+# - execution-worker: network_mode: none — NO network namespace
+#   connectivity at all. The backend reaches it over a Unix socket on
+#   the shared `worker-sock` volume (EXECUTION_WORKER_UDS). Candidate
+#   and harness job processes additionally unshare a fresh per-job
+#   network namespace before dropping to their dedicated UIDs, so
+#   candidate code has no internet, DNS, backend/database/worker TCP,
+#   metadata endpoint, or peer-candidate reachability.
+# - No Docker socket is mounted anywhere; no privileged containers.
+name: iwilignite-codelab
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # Empty = same-origin BFF proxy (default). Set only for direct
+        # same-site api.example.com deployments.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+    image: iwilignite-codelab-frontend
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+      # Server-only BFF upstream (never exposed to the browser).
+      BACKEND_INTERNAL_URL: http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - frontend-net
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: iwilignite-codelab-backend
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    environment:
+      # PostgreSQL by default in Compose (RLS tenant isolation).
+      # Override DATABASE_URL with sqlite:////app/data/codelab.db for
+      # single-file local dev (application-level tenant scoping only).
+      # Runtime role: RLS-bound, not owner/superuser/BYPASSRLS.
+      DATABASE_URL: "postgresql+psycopg://codelab_app:${APP_DB_PASSWORD:-app-dev-password}@postgres:5432/codelab"
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      # Worker over Unix socket on the shared volume — no TCP path.
+      EXECUTION_WORKER_UDS: /run/worker/worker.sock
+      # Must match the worker's WORKER_TOKEN. Change outside local dev.
+      WORKER_TOKEN: ${WORKER_TOKEN:-dev-worker-token-change-me}
+      EMAIL_MODE: ${EMAIL_MODE:-local}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-no-reply@codelab.local}
+      SMTP_TLS: ${SMTP_TLS:-false}
+      SMTP_SSL: ${SMTP_SSL:-false}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      EXECUTION_TIMEOUT_SECONDS: ${EXECUTION_TIMEOUT_SECONDS:-10}
+      TASKS_DIR: /app/tasks
+      # Auth (see docs/authentication.md). Set real secrets outside dev.
+      APP_ENV: ${APP_ENV:-development}
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-change-me}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      EXPOSE_DEV_TOKENS: ${EXPOSE_DEV_TOKENS:-false}
+      REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-true}
+      SEED_DEMO_ACCOUNTS: ${SEED_DEMO_ACCOUNTS:-false}
+    volumes:
+      - backend-data:/app/data
+      - worker-sock:/run/worker
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      execution-worker:
+        condition: service_healthy
+    networks:
+      - frontend-net
+      - backend-net
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+
+  # One-shot migration job: backend starts only after this succeeds.
+  migrate:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: iwilignite-codelab-backend
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: "postgresql+psycopg://codelab_migrator:${MIGRATOR_PASSWORD:-migrator-dev-password}@postgres:5432/codelab"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend-net
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-codelab}
+      POSTGRES_USER: ${POSTGRES_USER:-codelab}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-codelab-dev-password}
+      MIGRATOR_PASSWORD: ${MIGRATOR_PASSWORD:-migrator-dev-password}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-app-dev-password}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./db/init-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
+    # No published port: reachable only from the backend on backend-net.
+    networks:
+      - backend-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-codelab} -d ${POSTGRES_DB:-codelab}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+
+
+  # One-shot migration job: backend starts only after this succeeds.
+  execution-worker:
+    build:
+      context: .
+      dockerfile: execution-worker/Dockerfile
+    image: iwilignite-codelab-execution-worker
+    # NO network at all. Backend talks to the Unix socket below.
+    network_mode: none
+    environment:
+      WORKER_TOKEN: ${WORKER_TOKEN:-dev-worker-token-change-me}
+      WORKER_UDS_PATH: /run/worker/worker.sock
+      # Socket group = backend appuser gid; job UIDs cannot traverse.
+      WORKER_UDS_GID: "10001"
+      # Candidate/harness jobs run as dedicated unprivileged UIDs.
+      CANDIDATE_UID_BASE: "10002"
+      HARNESS_UID_BASE: "10102"
+      # Mandatory per-job network namespace in the DEFAULT profile:
+      # if unshare fails the job errors, candidate never runs in the
+      # shared worker namespace. SYS_ADMIN below is supervisor-only.
+      CANDIDATE_NETNS: required  # mandatory per-job netns, fail closed
+    volumes:
+      - worker-sock:/run/worker
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    # Supervisor runs as root only to setuid-drop jobs + netns
+    # unshare; drop everything, re-add the minimum.
+    # SYS_ADMIN: supervisor/launcher only, to unshare per-job netns.
+    # Launcher drops capability bounding set + no_new_privs + UID
+    # before exec, so candidate/harness never inherit it.
+    cap_drop:
+      - ALL
+    cap_add:
+      - SYS_ADMIN     # per-job network namespace creation (launcher)
+      - NET_ADMIN     # raise loopback inside the per-job netns only
+      - SETPCAP       # drop capability bounding set before job execve (launcher)
+      - SETUID        # drop jobs to their dedicated UID
+      - SETGID        # drop jobs to their dedicated GID
+      - CHOWN         # own per-job directories + worker socket group
+      - KILL          # kill detached job processes after a job
+      - DAC_OVERRIDE  # clean up candidate-owned job directories
+      - FOWNER        # chmod job directories during setup/cleanup
+    read_only: true
+    tmpfs:
+      # Candidate code runs in a fresh temp dir under /tmp; wiped per job.
+      - /tmp:rw,noexec,nosuid,size=256m
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 128
+
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles: ["local"]
+    ports:
+      - "8025:8025"
+      - "1025:1025"
+    networks:
+      - backend-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8025/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+networks:
+  frontend-net:
+    driver: bridge
+  backend-net:
+    driver: bridge
+    # Only backend + postgres join. Not internal:true because the
+    # backend also publishes its API port via frontend-net; postgres
+    # itself publishes nothing and candidate code is on neither net.
+
+volumes:
+  backend-data:
+  postgres-data:
+  worker-sock:

@@ -1,0 +1,57 @@
+# AppArmor profile for the iWilignite execution worker container.
+# Load on the Docker host (Linux, AppArmor enabled):
+#   sudo apparmor_parser -r -W security/apparmor-worker
+# Then enable in docker-compose.hardened.yml:
+#   security_opt: ["apparmor=iwilignite-worker"]
+# NOT loaded/tested in environments without AppArmor — inspection only.
+#include <tunables/global>
+
+profile iwilignite-worker flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+  #include <abstractions/python>
+
+  # Worker code + interpreter: read/execute only.
+  /app/** r,
+  /usr/local/bin/python* ix,
+  /usr/local/lib/** mr,
+  /usr/lib/** mr,
+  /lib/** mr,
+
+  # Job temp dirs + worker control socket volume.
+  /tmp/** rw,
+  /run/worker/ rw,
+  /run/worker/worker.sock rw,
+
+  # No host filesystem, no Docker socket, no credentials.
+  deny /var/run/docker.sock rw,
+  deny /run/docker.sock rw,
+  deny /root/** rw,
+  deny /home/** rw,
+  deny /etc/shadow r,
+  deny /proc/*/mem rw,
+  deny /proc/sys/** w,
+  deny /sys/** w,
+
+  # Network: container runs network_mode: none; deny raw/packet sockets
+  # as defense in depth. Unix stream sockets (IPC + control) allowed.
+  deny network raw,
+  deny network packet,
+  network unix stream,
+  network inet stream,
+  network inet dgram,
+
+  # Capabilities the supervisor needs (UID drop, chown, kill, netns in
+  # hardened profile); everything else denied.
+  capability setpcap,
+  capability setuid,
+  capability setgid,
+  capability chown,
+  capability kill,
+  capability dac_override,
+  capability fowner,
+  capability sys_admin,
+
+  deny mount,
+  deny pivot_root,
+  deny ptrace,
+}

@@ -1,0 +1,14 @@
+# CI-only worker test image: production code + tests (not shipped runtime)
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
+    CANDIDATE_UID_BASE=10002 HARNESS_UID_BASE=10102 CANDIDATE_NETNS=required
+WORKDIR /app
+COPY execution-worker/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt pytest==8.3.4 \
+    && groupadd --gid 10002 candidate
+COPY execution-worker/app ./app
+COPY execution-worker/tests ./tests
+COPY tasks ./tasks
+RUN chmod -R a+rX /app
+USER root
+CMD ["python", "-m", "pytest", "tests/", "-q"]
