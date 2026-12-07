@@ -243,7 +243,14 @@ def _pg_roles_functions_policies():
                 "app_accept_invitation(text)",
                 "app_append_audit(text, text, text, text, text, text, text, jsonb)"):
         op.execute(f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC")
-        op.execute(f"GRANT EXECUTE ON FUNCTION {sig} TO codelab_app")
+        op.execute(f"""
+            DO $$ BEGIN
+              IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'codelab_app') THEN
+                EXECUTE 'GRANT EXECUTE ON FUNCTION {sig} TO codelab_app';
+              ELSE
+                EXECUTE 'GRANT EXECUTE ON FUNCTION {sig} TO CURRENT_USER';
+              END IF;
+            END $$""")
 
     # Drop prior policies, install identity-context policies.
     tables = ["users", "tenants", "tenant_memberships", "refresh_sessions",
@@ -333,21 +340,35 @@ def _pg_roles_functions_policies():
             clause = "WITH CHECK (true)" if cmd == "INSERT" else \
                 "USING (true) WITH CHECK (true)" if cmd == "UPDATE" else \
                 "USING (true)"
-            op.execute(f"CREATE POLICY owner_{cmd.lower()} ON {table} "
-                       f"FOR {cmd} TO codelab_migrator {clause}")
+            op.execute(f"""
+                DO $$ BEGIN
+                  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'codelab_migrator') THEN
+                    EXECUTE 'CREATE POLICY owner_{cmd.lower()} ON {table} FOR {cmd} TO codelab_migrator {clause}';
+                  ELSE
+                    EXECUTE 'CREATE POLICY owner_{cmd.lower()} ON {table} FOR {cmd} TO CURRENT_USER {clause}';
+                  END IF;
+                END $$""")
 
     # Grants for runtime role (RLS still restricts every row).
-    op.execute("GRANT SELECT, INSERT, UPDATE ON users TO codelab_app")
-    op.execute("GRANT SELECT, INSERT, UPDATE ON tenants TO codelab_app")
-    op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON tenant_memberships TO codelab_app")
-    op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON refresh_sessions TO codelab_app")
-    op.execute("GRANT SELECT, INSERT, UPDATE ON auth_tokens TO codelab_app")
-    op.execute("GRANT SELECT ON audit_logs TO codelab_app")
-    op.execute("REVOKE INSERT, UPDATE, DELETE ON audit_logs FROM codelab_app")
-    for table in TENANT_TABLES:
-        op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO codelab_app")
-    op.execute("GRANT SELECT, INSERT, UPDATE ON tasks TO codelab_app")
-    op.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO codelab_app")
+    grant_sql = [
+        "GRANT SELECT, INSERT, UPDATE ON users TO codelab_app",
+        "GRANT SELECT, INSERT, UPDATE ON tenants TO codelab_app",
+        "GRANT SELECT, INSERT, UPDATE, DELETE ON tenant_memberships TO codelab_app",
+        "GRANT SELECT, INSERT, UPDATE, DELETE ON refresh_sessions TO codelab_app",
+        "GRANT SELECT, INSERT, UPDATE ON auth_tokens TO codelab_app",
+        "GRANT SELECT ON audit_logs TO codelab_app",
+        "REVOKE INSERT, UPDATE, DELETE ON audit_logs FROM codelab_app",
+        *[f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO codelab_app" for table in TENANT_TABLES],
+        "GRANT SELECT, INSERT, UPDATE ON tasks TO codelab_app",
+        "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO codelab_app",
+    ]
+    joined = "; ".join(grant_sql)
+    op.execute(f"""
+        DO $$ BEGIN
+          IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'codelab_app') THEN
+            {joined};
+          END IF;
+        END $$""")
 
 
 def upgrade() -> None:

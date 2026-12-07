@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from sqlalchemy import func, select
 
+from ..core.config import execution_enabled
 from ..models import Assessment, Submission, Task
 from ..repositories import WorkspaceRepository
 from . import audit_service, execution_service
@@ -22,6 +23,13 @@ def submit(db: Session, ctx, workspace_id: int, correlation_id="") -> dict:
             if attempts >= assessment.max_attempts:
                 raise HTTPException(status_code=403,
                                     detail="Maximum submission attempts reached")
+    if not execution_enabled():
+        raise HTTPException(
+            status_code=503,
+            detail="Task submissions require the isolated execution worker, "
+                   "which is disabled in this API-only deployment "
+                   "(EXECUTION_ENABLED=false).",
+        )
     job = execution_service.execute(db, ctx, workspace_id, mode="test",
                                     correlation_id=correlation_id)
     results = job["test_results"] or {"total": 0, "passed": 0, "failed": 0,

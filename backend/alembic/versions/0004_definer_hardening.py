@@ -156,11 +156,23 @@ def _pg():
         op.execute(fn)
     for sig in SIGNATURES:
         op.execute(f"REVOKE ALL ON FUNCTION public.{sig} FROM PUBLIC")
-        op.execute(f"GRANT EXECUTE ON FUNCTION public.{sig} TO codelab_app")
+        op.execute(f"""
+            DO $$ BEGIN
+              IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'codelab_app') THEN
+                EXECUTE 'GRANT EXECUTE ON FUNCTION public.{sig} TO codelab_app';
+              ELSE
+                EXECUTE 'GRANT EXECUTE ON FUNCTION public.{sig} TO CURRENT_USER';
+              END IF;
+            END $$""")
     # Runtime role cannot create/shadow trusted objects.
     op.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
-    op.execute("REVOKE CREATE ON SCHEMA public FROM codelab_app")
-    op.execute("GRANT USAGE ON SCHEMA public TO codelab_app")
+    op.execute("""
+        DO $$ BEGIN
+          IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'codelab_app') THEN
+            REVOKE CREATE ON SCHEMA public FROM codelab_app;
+            GRANT USAGE ON SCHEMA public TO codelab_app;
+          END IF;
+        END $$""")
 
 
 def _sqlite():

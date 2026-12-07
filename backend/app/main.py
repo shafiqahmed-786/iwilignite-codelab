@@ -7,7 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .api.routes import (auth, execution, health, submissions, tasks,
                          tenants, workspace)
-from .core.config import APP_NAME, APP_VERSION, cors_origins, jwt_secret
+from .core.config import (APP_NAME, APP_VERSION, cors_origins,
+                          execution_enabled, jwt_secret, validate_cookie_config)
 from .database.base import Base
 from .database.connection import SessionLocal, engine
 from .services import email_service, seed_service, task_service
@@ -20,7 +21,10 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     jwt_secret()
+    validate_cookie_config()
     email_service.validate_startup_config()
+    logger.info("Execution mode: %s",
+                "enabled" if execution_enabled() else "disabled (API-only)")
     if engine.dialect.name == "sqlite":
         # PostgreSQL schema is owned by Alembic migrations (separate
         # migration role/job); runtime role must not run DDL.

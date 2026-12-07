@@ -10,8 +10,8 @@ import httpx
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from ..core.config import (execution_timeout_seconds, worker_token,
-                           worker_uds_path, worker_url)
+from ..core.config import (execution_enabled, execution_timeout_seconds,
+                           worker_token, worker_uds_path, worker_url)
 from ..models import ExecutionJob, Task
 from ..repositories import WorkspaceRepository
 from . import assessment_service, audit_service, task_service
@@ -65,8 +65,18 @@ class WorkerUnreachable(Exception):
     pass
 
 
+def _require_execution_enabled() -> None:
+    if not execution_enabled():
+        raise HTTPException(
+            status_code=503,
+            detail="Code execution is disabled in this API-only deployment "
+                   "(EXECUTION_ENABLED=false).",
+        )
+
+
 def call_worker(payload: dict) -> dict:
     """POST to the worker. Reads env at call time (monkeypatch-friendly)."""
+    _require_execution_enabled()
     timeout = execution_timeout_seconds()
     uds = worker_uds_path()
     try:
@@ -86,6 +96,8 @@ def call_worker(payload: dict) -> dict:
 
 
 def worker_health() -> str:
+    if not execution_enabled():
+        return "disabled"
     try:
         uds = worker_uds_path()
         transport = httpx.HTTPTransport(uds=uds) if uds else None
@@ -145,6 +157,7 @@ def execute(db: Session, ctx, workspace_id: int, mode: str,
             entrypoint: str | None = None, correlation_id="") -> dict:
     ws = get_authorized_workspace(db, ctx, workspace_id, write=True)
     assessment_service.validate_assignment_active(db, ws)
+    _require_execution_enabled()
     task = db.get(Task, ws.task_id)
     _acquire_slot(ctx)
     if not _semaphore.acquire(blocking=False):

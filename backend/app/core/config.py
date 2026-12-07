@@ -10,13 +10,31 @@ APP_NAME = "iWilignite CodeLab API"
 APP_VERSION = "2.0.0"
 
 
+def normalize_database_url(raw: str) -> str:
+    """Normalize managed Postgres URLs (e.g. Render postgres://) to psycopg v3."""
+    url = (raw or "").strip()
+    if not url:
+        return "sqlite:///./data/codelab.db"
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
+
+
 def database_url() -> str:
-    return os.environ.get("DATABASE_URL", "sqlite:///./data/codelab.db")
+    return normalize_database_url(os.environ.get("DATABASE_URL", "sqlite:///./data/codelab.db"))
 
 
 def cors_origins() -> list[str]:
     raw = os.environ.get("CORS_ORIGINS", "http://localhost:3000")
-    return [o.strip() for o in raw.split(",") if o.strip()]
+    return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+
+
+def execution_enabled() -> bool:
+    """True when an isolated execution worker is attached (local Compose)."""
+    raw = os.environ.get("EXECUTION_ENABLED", "true").strip().lower()
+    return raw not in ("0", "false", "no", "off")
 
 
 def worker_url() -> str:
@@ -81,7 +99,17 @@ def cookie_secure() -> bool:
 
 
 def cookie_samesite() -> str:
-    return os.environ.get("COOKIE_SAMESITE", "lax")
+    val = os.environ.get("COOKIE_SAMESITE", "lax").strip().lower()
+    if val not in ("lax", "strict", "none"):
+        raise RuntimeError(
+            f"Unsupported COOKIE_SAMESITE={val!r}; expected 'lax', 'strict', or 'none'"
+        )
+    return val
+
+
+def validate_cookie_config() -> None:
+    if cookie_samesite() == "none" and not cookie_secure():
+        raise RuntimeError("COOKIE_SAMESITE=none requires COOKIE_SECURE=true")
 
 
 def expose_dev_tokens() -> bool:

@@ -22,7 +22,12 @@ def upgrade() -> None:
         event_count integer NOT NULL DEFAULT 0,
         PRIMARY KEY (actor_user_id, window_start))""")
     op.execute("REVOKE ALL ON public.denial_rate_counters FROM PUBLIC")
-    op.execute("REVOKE ALL ON public.denial_rate_counters FROM codelab_app")
+    op.execute("""
+        DO $$ BEGIN
+          IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'codelab_app') THEN
+            REVOKE ALL ON public.denial_rate_counters FROM codelab_app;
+          END IF;
+        END $$""")
     op.execute("DROP FUNCTION IF EXISTS "
                "public.app_append_denial_audit(text,text,text,text)")
     op.execute("""
@@ -80,9 +85,16 @@ def upgrade() -> None:
     END $$""")
     op.execute("REVOKE ALL ON FUNCTION "
                "public.app_append_denial_audit(text,text,text,text) FROM PUBLIC")
-    op.execute("GRANT EXECUTE ON FUNCTION "
-               "public.app_append_denial_audit(text,text,text,text) "
-               "TO codelab_app")
+    op.execute("""
+        DO $$ BEGIN
+          IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'codelab_app') THEN
+            GRANT EXECUTE ON FUNCTION
+              public.app_append_denial_audit(text,text,text,text) TO codelab_app;
+          ELSE
+            GRANT EXECUTE ON FUNCTION
+              public.app_append_denial_audit(text,text,text,text) TO CURRENT_USER;
+          END IF;
+        END $$""")
 
 
 def downgrade() -> None:

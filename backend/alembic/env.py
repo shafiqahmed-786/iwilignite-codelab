@@ -7,6 +7,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.core.config import normalize_database_url  # noqa: E402
 from app.database.base import Base  # noqa: E402
 from app import models  # noqa: F401,E402
 
@@ -15,7 +16,7 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 config.set_main_option(
     "sqlalchemy.url",
-    os.environ.get("DATABASE_URL", "sqlite:///./data/codelab.db"))
+    normalize_database_url(os.environ.get("DATABASE_URL", "sqlite:///./data/codelab.db")))
 target_metadata = Base.metadata
 
 
